@@ -80,7 +80,7 @@ Small local models are much worse than Nemotron at finding the right spot on the
 
 ```powershell
 sidglide run "rename every .txt file on the desktop to start with 2026-"
-sidglide run --dry-run "open the calculator and work out 17 x 23"   # shows what it would do, touches nothing
+sidglide run --dry-run "open the calculator and work out 17 x 23"   # shows its first step, touches nothing
 sidglide run --speed fast "..."      # smaller screenshots, no mouse glide
 sidglide run --speed careful "..."   # bigger screenshots, more patience with slow apps
 sidglide run --grid "..."            # draws a coordinate grid on screenshots to help the model aim
@@ -90,6 +90,10 @@ sidglide shot what-the-model-sees.jpg
 ```
 
 Leave the task out (`sidglide run`) and SidGlide asks for it.
+
+A dry run stops after the first step that would click or type, because nothing really happens on screen and the
+model would otherwise plan the same step again and again. Steps that would need your OK are marked "would ask you
+first" instead of asking. Secrets are still refused.
 
 ### You stay in charge
 

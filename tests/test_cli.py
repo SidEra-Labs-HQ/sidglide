@@ -94,7 +94,10 @@ def test_dry_run_records_but_sends_nothing(server, env, capsys, monkeypatch, tmp
                      "click", "the", "middle"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "DRY RUN" in out and "DONE: Clicked it" in out and "1 input events were recorded" in out
+    assert "DRY RUN" in out and "1 input events were recorded" in out
+    assert "would click at (500, 500)" in out
+    assert "PLANNED: Dry run: the first step would be: click at (500, 500). Nothing was clicked or typed." in out
+    assert len(server.bodies()) == 1  # stopped after the first planned step
     events = [json.loads(line)["event"] for line in log.read_text("utf-8").splitlines()]
     assert events[0] == "start" and events[-1] == "end"
     assert server.bodies()[0]["messages"][1]["content"][0]["text"].startswith("Task: click the middle")

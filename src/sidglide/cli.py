@@ -32,7 +32,8 @@ def _build_parser() -> argparse.ArgumentParser:
                      help="most actions the model may batch in one step (default 5)")
     run.add_argument("--reasoning", action="store_true", help="let the model think first (slower)")
     run.add_argument("--grid", action="store_true", help="draw a coordinate grid on screenshots to help aiming")
-    run.add_argument("--dry-run", action="store_true", help="show what it would do, without touching mouse or keys")
+    run.add_argument("--dry-run", action="store_true",
+                     help="show the first step it would take, without touching mouse or keys")
     run.add_argument("--start-delay", type=float, default=2.0, help="seconds before starting (default 2)")
     run.add_argument("--no-takeover", action="store_true", help="don't pause when you move the mouse")
     run.add_argument("--log", help="write a text-only JSONL log of each step to this file")
@@ -120,7 +121,7 @@ def cmd_run(args) -> int:
 
     client = _client(s)
     agent = Agent(client, screen, backend, s, ui, state=state, log=JsonlLog(args.log) if args.log else None,
-                  frame_dir=args.save_frames)
+                  frame_dir=args.save_frames, dry_run=args.dry_run)
     try:
         result = agent.run(task)
     except KeyboardInterrupt:

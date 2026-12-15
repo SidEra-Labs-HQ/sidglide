@@ -304,3 +304,45 @@ def test_text_only_model_gets_a_clear_hint(rig):
         500, json={"error": {"message": "image input is not supported - hint: you may need to provide the mmproj"}}))
     res = rig.agent(server).run("x")
     assert res.status == "error" and "needs a vision model" in res.summary
+
+
+def test_dry_run_stops_after_first_planned_step(rig):
+    rig.screen.static = True
+    agent = rig.agent([reply(CLICK, {"type": "type", "text": "hi"}, thought="Open it"), reply(DONE)], dry_run=True)
+    res = agent.run("x")
+    assert res.status == "planned" and res.ok
+    assert res.summary == ("Dry run: the first step would be: click at (500, 500); type 'hi'. "
+                           "Nothing was clicked or typed.")
+    assert len(rig.server.bodies()) == 1 and len(res.steps) == 1
+    assert "  would click at (500, 500)" in rig.ui.log
+
+
+def test_dry_run_notes_reviews_instead_of_asking(rig):
+    agent = rig.agent([reply(CLICK | {"sensitive": True}, thought="Click Send")], dry_run=True)
+    res = agent.run("x")
+    assert rig.ui.prompts == []
+    assert "(would ask you first: the model marked this step as sensitive)" in res.summary
+
+
+def test_dry_run_still_blocks_secrets(rig):
+    agent = rig.agent([reply({"type": "type", "text": "nvapi-" + "k" * 40}), reply(CLICK)], dry_run=True)
+    res = agent.run("x")
+    assert res.status == "planned" and len(rig.server.bodies()) == 2
+    assert "kkkkk" not in res.summary
+
+
+def test_dry_run_keeps_going_through_zoom_and_ask(rig):
+    rig.ui.answers.append("the left one")
+    agent = rig.agent([
+        reply({"type": "zoom", "x": 0, "y": 0, "x2": 500, "y2": 500}),
+        reply({"type": "ask", "text": "Which?"}),
+        reply(CLICK),
+    ], dry_run=True)
+    res = agent.run("x")
+    assert res.status == "planned" and len(res.steps) == 3
+    assert rig.backend.events[0][:3] == ("click", 480, 270)  # mapped inside the zoomed area
+
+
+def test_dry_run_that_finishes_without_acting_is_done(rig):
+    res = rig.agent([reply(DONE)], dry_run=True).run("what is on screen?")
+    assert res.status == "done" and res.summary == "All done"

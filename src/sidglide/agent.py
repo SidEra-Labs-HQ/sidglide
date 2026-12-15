@@ -41,14 +41,14 @@ class StepRecord:
 
 @dataclass
 class RunResult:
-    status: str  # done | stopped | max_steps | error | stuck
+    status: str  # done | planned (dry run) | stopped | max_steps | error | stuck
     summary: str
     steps: list[StepRecord] = field(default_factory=list)
     elapsed: float = 0.0
 
     @property
     def ok(self) -> bool:
-        return self.status == "done"
+        return self.status in ("done", "planned")
 
 
 class JsonlLog:
@@ -75,6 +75,7 @@ class Agent:
         state: ControlState | None = None,
         log: JsonlLog | None = None,
         frame_dir: str | Path | None = None,
+        dry_run: bool = False,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ):
@@ -86,6 +87,9 @@ class Agent:
         self.state = state or ControlState()
         self.log = log
         self.frame_dir = Path(frame_dir) if frame_dir else None
+        # In a dry run nothing is clicked, so the screen never changes and the model would plan the same step
+        # forever. Stop after the first step that would act, and report it.
+        self.dry_run = dry_run
         self.sleep = sleep
         self.clock = clock
 
@@ -283,7 +287,10 @@ class Agent:
                     executed.append(f"BLOCKED {shown}")
                     feedback = verdict.reason
                     break
-                if verdict.level == CONFIRM:
+                review_note = ""
+                if verdict.level == CONFIRM and self.dry_run:
+                    review_note = f" (would ask you first: {verdict.reason})"
+                elif verdict.level == CONFIRM:
                     from_intent = not action.sensitive and verdict.reason.startswith("the step mentions")
                     if not (from_intent and intent_ok):
                         if not self.ui.confirm(f"  Review: {desc} ({verdict.reason}).\n  Why: {reply.thought}"):
@@ -293,7 +300,7 @@ class Agent:
                             break
                         intent_ok = intent_ok or from_intent
 
-                if i > 0 and action.is_pointer and acted:
+                if i > 0 and action.is_pointer and acted and not self.dry_run:
                     current = self.screen.grab()
                     if difference(before_sig, signature(current)) > BATCH_CHANGE_THRESHOLD:
                         executed.append("(rest of the batch skipped: the screen changed)")
@@ -306,8 +313,8 @@ class Agent:
                     feedback = f"The last action failed: {exc}"
                     break
                 acted = True
-                executed.append(desc)
-                self.ui.info(f"  {desc}")
+                executed.append(desc + review_note)
+                self.ui.info(f"  {'would ' if self.dry_run else ''}{desc}{review_note}")
 
             if done_text is not None:
                 records.append(StepRecord(step, reply.thought, executed, False, result.latency, result.endpoint))
@@ -315,6 +322,14 @@ class Agent:
                     self.log.write({"event": "step", "step": step, "thought": reply.thought, "actions": executed,
                                     "model_seconds": round(result.latency, 2), "endpoint": result.endpoint})
                 return finish("done", done_text)
+
+            if self.dry_run and acted:
+                records.append(StepRecord(step, reply.thought, executed, False, result.latency, result.endpoint))
+                if self.log:
+                    self.log.write({"event": "step", "step": step, "thought": reply.thought, "actions": executed,
+                                    "model_seconds": round(result.latency, 2), "endpoint": result.endpoint})
+                return finish("planned", "Dry run: the first step would be: " + "; ".join(executed)
+                              + ". Nothing was clicked or typed.")
 
             # Let the screen settle before looking again.
             if acted:

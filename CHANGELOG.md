@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `--dry-run` now stops after the first step that would click or type and reports it, instead of planning the same
+  step until the step limit. Steps that would need your OK are marked rather than asked about. A dry run that plans a
+  step exits with success.
+
 ## 0.1.0
 
 First version.
