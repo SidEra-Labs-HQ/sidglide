@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sidglide"
+dynamic = ["version"]
+description = "Tell your computer what to do. SidGlide watches the screen and clicks and types for you, using free NVIDIA Nemotron models or a local model."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "SidEra Labs" }]
+keywords = ["computer-use", "agent", "nemotron", "nvidia", "automation", "llm"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "License :: OSI Approved :: MIT License",
+  "Environment :: Console",
+  "Operating System :: Microsoft :: Windows",
+  "Development Status :: 3 - Alpha",
+  "Topic :: Desktop Environment",
+]
+dependencies = ["httpx>=0.25", "pillow>=10"]
+
+[project.optional-dependencies]
+# Only needed on macOS and Linux. Windows uses built-in system calls.
+desktop = ["pyautogui>=0.9.54"]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/SidEra-Labs-HQ/sidglide"
+Issues = "https://github.com/SidEra-Labs-HQ/sidglide/issues"
+
+[project.scripts]
+sidglide = "sidglide.cli:main"
+
+[tool.hatch.version]
+path = "src/sidglide/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sidglide"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+markers = ["live: calls a real model endpoint; skipped unless NVIDIA_API_KEY or SIDGLIDE_LOCAL_BASE_URL is set"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sidglide", "conftest"]
