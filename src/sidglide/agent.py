@@ -276,8 +276,11 @@ class Agent:
             last_input_frame = frame
             for i, action in enumerate(reply.actions):
                 desc = action.describe()
-                # "done" sends no input, so moving the mouse doesn't stop it from being reported. Escape twice does.
-                if action.type == "done" and not self.state.stop.is_set():
+                # "done" sends no input, so moving the mouse while the model was thinking doesn't stop it from being
+                # reported. Escape twice does. If you took over during input earlier in this reply, that input may not
+                # have finished, so "done" isn't claimed and the takeover check below pauses as usual.
+                took_over_mid_reply = acted and self.state.takeover.is_set()
+                if action.type == "done" and not self.state.stop.is_set() and not took_over_mid_reply:
                     done_text = action.text or "Finished."
                     executed.append(desc)
                     break

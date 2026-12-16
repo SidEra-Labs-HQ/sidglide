@@ -444,3 +444,13 @@ def test_escape_twice_beats_done(rig):
     agent = rig.agent([_then(lambda: rig.state.request_stop("you pressed Escape twice"), reply(DONE))])
     res = agent.run("x")
     assert res.status == "stopped" and "Escape" in res.summary
+
+
+def test_done_not_claimed_if_you_take_over_during_earlier_input(rig):
+    # Typing "query" then Enter: you move the mouse while it waits before Enter, so Enter is skipped.
+    rig.backend.on_event = lambda e: rig.state.takeover.set() if e[0] == "type" else None
+    agent = rig.agent([reply({"type": "type", "text": "query\n"}, DONE)])
+    res = agent.run("x")
+    assert [e[0] for e in rig.backend.events] == ["type"]  # Enter was never pressed
+    assert rig.ui.prompts[0] == "takeover"  # it paused instead of reporting done
+    assert not (res.steps and res.steps[0].actions and res.steps[0].actions[-1].startswith("done"))
