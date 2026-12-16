@@ -25,6 +25,7 @@ from sidglide.safety import BLOCK, CONFIRM, assess
 from sidglide.screen import ScreenSource, Viewport, difference, draw_grid, encode_jpeg, signature, wait_for_settle
 
 BATCH_CHANGE_THRESHOLD = 2.0
+KEY_REACTION = 0.6  # seconds to wait for a key press or search to show a visible change before moving on
 MAX_PARSE_FAILURES = 3
 MAX_NOTES = 8
 
@@ -135,13 +136,28 @@ class Agent:
             x, y = self._to_backend(vp, a.x, a.y, frame_size)
             self.backend.scroll(x, y, a.direction, a.amount)
         elif a.type == "type":
-            self.backend.type_text(a.text, interval=sp.type_interval)
+            text = a.text
+            if text.endswith("\n") and "\n" not in text[:-1].rstrip("\r") and len(text) > 1 and not self.dry_run:
+                # "search term\n": let results appear before pressing Enter, or Enter may pick the wrong one.
+                before = self.screen.grab()
+                self.backend.type_text(text[:-1].rstrip("\r"), interval=sp.type_interval)
+                self._settle(before, KEY_REACTION)
+                if not self._interrupted():
+                    self.backend.hotkey(["enter"])
+            else:
+                self.backend.type_text(text, interval=sp.type_interval)
         elif a.type == "key":
             self.backend.hotkey(a.keys)
         elif a.type == "wait":
             self._wait(a.seconds)
         else:  # pragma: no cover - guarded by the caller
             raise ValueError(f"cannot execute {a.type}")
+
+    def _settle(self, before, reaction_window: float = 0.35):
+        return wait_for_settle(
+            self.screen, before, self.s.speed.settle_timeout, self.s.speed.settle_interval,
+            reaction_window=reaction_window, sleep=self.sleep, clock=self.clock, should_abort=self._interrupted,
+        )
 
     def _messages(self, task, step, history, notes, zoomed, feedback, b64) -> list[dict[str, Any]]:
         text = step_text(task, step, self.s.max_steps, history[-self.s.history_steps :], notes, zoomed, feedback)
@@ -257,6 +273,7 @@ class Agent:
             intent_ok = False
             before = frame
             before_sig = signature(before)
+            last_input_frame = frame
             for i, action in enumerate(reply.actions):
                 if self._interrupted():
                     break
@@ -300,11 +317,20 @@ class Agent:
                             break
                         intent_ok = intent_ok or from_intent
 
-                if i > 0 and action.is_pointer and acted and not self.dry_run:
-                    current = self.screen.grab()
-                    if difference(before_sig, signature(current)) > BATCH_CHANGE_THRESHOLD:
+                if i > 0 and acted and not self.dry_run:
+                    # Let the previous action land (a menu opening, a page loading) before the next one, so typed
+                    # text doesn't go to whatever window was in front a moment ago.
+                    # Key presses often open something (Start menu, dialogs), so give them a little longer.
+                    previous = reply.actions[i - 1].type
+                    current = self._settle(last_input_frame, KEY_REACTION if previous == "key" else 0.35).image
+                    if self._interrupted():
+                        break
+                    if action.is_pointer and difference(before_sig, signature(current)) > BATCH_CHANGE_THRESHOLD:
                         executed.append("(rest of the batch skipped: the screen changed)")
                         break
+
+                if not self.dry_run and len(reply.actions) > 1 and i < len(reply.actions) - 1:
+                    last_input_frame = self.screen.grab()
 
                 try:
                     self._execute(action, vp, frame.size)

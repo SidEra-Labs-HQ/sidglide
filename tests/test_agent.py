@@ -62,7 +62,9 @@ def test_batch_runs_several_actions_in_one_step(rig):
         reply(DONE),
     ])
     res = agent.run("search cats")
-    assert [e[0] for e in rig.backend.events] == ["click", "type", "key"]
+    # "cats\n" is typed, then Enter is pressed once the screen has settled
+    assert rig.backend.events == [("click", 960, 540, "left", 1), ("type", "cats"), ("key", ("enter",)),
+                                  ("key", ("ctrl", "a"))]
     assert len(rig.server.bodies()) == 2 and res.ok
 
 
@@ -346,3 +348,70 @@ def test_dry_run_keeps_going_through_zoom_and_ask(rig):
 def test_dry_run_that_finishes_without_acting_is_done(rig):
     res = rig.agent([reply(DONE)], dry_run=True).run("what is on screen?")
     assert res.status == "done" and res.summary == "All done"
+
+
+class SlowUI:
+    """Wires a fake screen that only reacts `delay` seconds after a key press, and timestamps every input event."""
+
+    def __init__(self, rig, delay):
+        self.rig, self.delay, self.times, self.pending = rig, delay, [], []
+        screen, clock = rig.screen, rig.clock
+        original_grab = screen.grab
+
+        def grab():
+            while self.pending and self.pending[0] <= clock.now:
+                self.pending.pop(0)
+                screen.version += 1
+            return original_grab()
+
+        screen.grab = grab
+
+        def on_event(event):
+            self.times.append((event, clock.now))
+            if event[0] == "key":
+                self.pending.append(clock.now + delay)
+
+        rig.backend.on_event = on_event
+
+
+def test_typing_waits_for_a_key_press_to_open_its_window(rig):
+    ui = SlowUI(rig, delay=0.4)  # e.g. the Start menu opening after Win
+    agent = rig.agent([reply({"type": "key", "keys": ["win"]}, {"type": "type", "text": "notepad"}), reply(DONE)])
+    agent.run("open notepad")
+    (key, t_key), (typed, t_type) = ui.times
+    assert key == ("key", ("win",)) and typed == ("type", "notepad")
+    assert t_type - t_key >= 0.4
+
+
+def test_enter_after_search_text_waits_for_results(rig):
+    rig.screen.static = True
+    times = []
+    rig.backend.on_event = lambda e: times.append((e, rig.clock.now))
+    agent = rig.agent([reply({"type": "type", "text": "notepad\n"}), reply(DONE)])
+    agent.run("x")
+    assert [e for e, _ in times] == [("type", "notepad"), ("key", ("enter",))]
+    assert times[1][1] - times[0][1] >= 0.5  # waited for results that never came, but not for long
+    assert times[1][1] - times[0][1] < 1.0
+
+
+def test_multiline_text_typed_in_one_go(rig):
+    rig.screen.static = True
+    agent = rig.agent([reply({"type": "type", "text": "line one\nline two\n"}), reply(DONE)])
+    agent.run("x")
+    assert rig.backend.events == [("type", "line one\nline two\n")]
+
+
+def test_no_wait_when_screen_settles_fast(rig):
+    times = []
+    rig.backend.on_event = lambda e: (times.append(rig.clock.now), rig.screen.bump())
+    agent = rig.agent([reply({"type": "type", "text": "a"}, {"type": "type", "text": "b"}), reply(DONE)])
+    agent.run("x")
+    assert times[1] - times[0] <= 0.15  # screen reacted at once, so the next action followed quickly
+
+
+def test_click_after_key_that_changed_screen_is_dropped(rig):
+    SlowUI(rig, delay=0.2)
+    agent = rig.agent([reply({"type": "key", "keys": ["win"]}, CLICK), reply(DONE)])
+    agent.run("x")
+    assert [e[0] for e in rig.backend.events] == ["key"]
+    assert "rest of the batch skipped" in rig.server.bodies()[1]["messages"][1]["content"][0]["text"]

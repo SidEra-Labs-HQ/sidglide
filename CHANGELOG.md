@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Batched actions now wait for the screen to settle between steps. Before, after pressing Win, SidGlide typed straight
+  away, before the Start menu had opened, so the text and the Enter went to the wrong place. Key presses get up to
+  0.6 s to show a change; other actions 0.35 s; anything that settles sooner moves on sooner.
+- Typing that ends in a single Enter ("notepad" + Enter) now types the text, waits for results to appear, then
+  presses Enter, so Enter doesn't pick a half-loaded result.
+
 - `--dry-run` now stops after the first step that would click or type and reports it, instead of planning the same
   step until the step limit. Steps that would need your OK are marked rather than asked about. A dry run that plans a
   step exits with success.
