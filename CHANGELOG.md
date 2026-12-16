@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- If you move the mouse while the model is deciding and its answer is "done", the run now finishes as done instead of
+  stopping. "done" sends no input. Any click or typing planned before it is still held back, and Escape twice still
+  stops the run.
+
 - Batched actions now wait for the screen to settle between steps. Before, after pressing Win, SidGlide typed straight
   away, before the Start menu had opened, so the text and the Enter went to the wrong place. Key presses get up to
   0.6 s to show a change; other actions 0.35 s; anything that settles sooner moves on sooner.

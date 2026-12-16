@@ -415,3 +415,32 @@ def test_click_after_key_that_changed_screen_is_dropped(rig):
     agent.run("x")
     assert [e[0] for e in rig.backend.events] == ["key"]
     assert "rest of the batch skipped" in rig.server.bodies()[1]["messages"][1]["content"][0]["text"]
+
+
+def _then(effect, content):
+    """A scripted model reply that also does something while the model is 'thinking'."""
+    def handler(request):
+        effect()
+        return httpx.Response(200, json=chat_response(content))
+    return handler
+
+
+def test_done_still_reported_if_mouse_moves_while_model_thinks(rig):
+    agent = rig.agent([_then(rig.state.takeover.set, reply(DONE))])
+    res = agent.run("x")
+    assert res.status == "done" and res.summary == "All done"
+    assert "takeover" not in rig.ui.prompts
+
+
+def test_takeover_still_blocks_input_before_done(rig):
+    agent = rig.agent([_then(rig.state.takeover.set, reply(CLICK, DONE))])
+    res = agent.run("x")
+    assert rig.backend.events == []  # nothing clicked after you took over
+    assert res.steps[0].actions == []  # and the planned "done" wasn't claimed for unfinished work
+    assert rig.ui.prompts == ["takeover"]  # it paused and asked before going on
+
+
+def test_escape_twice_beats_done(rig):
+    agent = rig.agent([_then(lambda: rig.state.request_stop("you pressed Escape twice"), reply(DONE))])
+    res = agent.run("x")
+    assert res.status == "stopped" and "Escape" in res.summary

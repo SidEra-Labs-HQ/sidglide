@@ -275,12 +275,13 @@ class Agent:
             before_sig = signature(before)
             last_input_frame = frame
             for i, action in enumerate(reply.actions):
-                if self._interrupted():
-                    break
                 desc = action.describe()
-                if action.type == "done":
+                # "done" sends no input, so moving the mouse doesn't stop it from being reported. Escape twice does.
+                if action.type == "done" and not self.state.stop.is_set():
                     done_text = action.text or "Finished."
                     executed.append(desc)
+                    break
+                if self._interrupted():
                     break
                 if action.type == "ask":
                     answer = self.ui.ask(action.text)
