@@ -6,8 +6,8 @@ SidGlide looks at your screen, decides what to click and type, and does it while
 plain words. You can stop it, take over, or redirect it at any time. It asks you before anything that sends, buys,
 pays or deletes.
 
-It runs on NVIDIA's free Nemotron models through NVIDIA's API, or on any vision model on your own machine through
-an OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM). It is free and open source under the MIT licence.
+It runs on NVIDIA's free Nemotron models through NVIDIA's API, on Google's Gemini through its free tier, or on any
+vision model on your own machine through an OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM). It is free and open source under the MIT licence.
 
 ```text
 > sidglide run "open Notepad and write a shopping list: eggs, milk, bread"
@@ -60,7 +60,23 @@ else is needed.
 The default model is `nvidia/nemotron-nano-12b-v2-vl`, a Nemotron vision-language model. To see the Nemotron and
 vision models your key can use, run `sidglide models`, then pick one with `--model` or `SIDGLIDE_MODEL`.
 
-### Option B: a model on your own computer
+### Option B: Google Gemini's free tier
+
+1. Sign in at [aistudio.google.com](https://aistudio.google.com) and create an API key. The free tier has daily
+   and per-minute limits, and Google may use free-tier prompts (screenshots included) to improve its products. Read
+   its terms before sending anything private.
+2. Put it in an environment variable the same way:
+
+   ```powershell
+   $k = Read-Host "Gemini API key" -AsSecureString
+   $env:GEMINI_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k))
+   sidglide check --provider gemini
+   ```
+
+The default model is `gemini-flash-latest`, Google's name for its newest Flash model. SidGlide asks it to think
+only a little (`SIDGLIDE_GEMINI_EFFORT=low`) so it answers quickly; `--reasoning` asks for more.
+
+### Option C: a model on your own computer
 
 Any OpenAI-compatible server works if its model can read images. With llama.cpp, start `llama-server` with a
 vision model and its `--mmproj` file, then:
@@ -71,8 +87,9 @@ $env:SIDGLIDE_LOCAL_MODEL = "your-model-name"
 sidglide check
 ```
 
-If both are set, SidGlide uses NVIDIA first and switches to the local model when NVIDIA fails (rate limit, network,
-outage). It keeps using whichever one last worked. Use `--provider nvidia` or `--provider local` to pick one.
+If more than one is set, SidGlide tries NVIDIA, then Gemini, then the local model, and moves to the next when one
+fails (rate limit, network, outage). It keeps using whichever one last worked. Use `--provider nvidia`,
+`--provider gemini` or `--provider local` to pick one.
 
 Small local models are much worse than Nemotron at finding the right spot on the screen. Expect more misses.
 
@@ -122,10 +139,14 @@ is told to ask you to type passwords yourself.
 | `NVIDIA_API_KEY` | none | Your key from build.nvidia.com |
 | `SIDGLIDE_MODEL` | `nvidia/nemotron-nano-12b-v2-vl` | Model on NVIDIA's API |
 | `SIDGLIDE_NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA endpoint |
+| `GEMINI_API_KEY` | none | Your key from aistudio.google.com (`GOOGLE_API_KEY` also works) |
+| `SIDGLIDE_GEMINI_MODEL` | `gemini-flash-latest` | Model on Gemini's API |
+| `SIDGLIDE_GEMINI_EFFORT` | `low` | How much Gemini thinks: `minimal`, `low`, `medium` or `high` |
+| `SIDGLIDE_GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini endpoint |
 | `SIDGLIDE_LOCAL_BASE_URL` | none | Local OpenAI-compatible server, e.g. `http://127.0.0.1:8080/v1` |
 | `SIDGLIDE_LOCAL_MODEL` | `local` | Model name to send to the local server |
 | `SIDGLIDE_LOCAL_API_KEY` | none | Only if your local server wants one |
-| `SIDGLIDE_PROVIDER` | `auto` | `auto`, `nvidia` or `local` |
+| `SIDGLIDE_PROVIDER` | `auto` | `auto`, `nvidia`, `gemini` or `local` |
 | `SIDGLIDE_SPEED` | `default` | `default`, `fast` or `careful` |
 | `SIDGLIDE_MAX_STEPS` | `40` | Give up after this many steps |
 | `SIDGLIDE_REASONING` | `false` | Nemotron thinking mode |
@@ -172,7 +193,8 @@ Background on the design: [docs/analysis.md](docs/analysis.md).
 
 ## Privacy
 
-- Screenshots go to the model you chose: NVIDIA's API (under NVIDIA's terms) or your own local server. Nothing else
+- Screenshots go to the model you chose: NVIDIA's API (under NVIDIA's terms), Google's Gemini API (under Google's
+  terms; free-tier data may be used to improve Google's products) or your own local server. Nothing else
   is sent anywhere.
 - Screenshots are kept in memory only. They are written to disk only if you pass `--save-frames DIR`.
 - `--log` writes text only (task, model's reasoning, actions, timings), with anything that looks like a key
@@ -198,24 +220,27 @@ Please read these before you rely on it.
   administrator when SidGlide isn't.
 - **Speed depends on the model.** A step usually takes one model call. On NVIDIA's free tier that's typically a
   second or a few, plus rate limits if you run it hard. Local models on a CPU are much slower.
-- **Free tier limits.** NVIDIA's free API has rate limits and its terms may change. SidGlide retries politely but
+- **Free tier limits.** NVIDIA's and Google's free tiers have rate limits and their terms may change. SidGlide retries politely but
   can't get around them, and doesn't try to.
-- **Model names change.** If the default model is retired, run `sidglide models` and set `SIDGLIDE_MODEL`.
+- **Model names change.** If a default model is retired, run `sidglide models` and set `SIDGLIDE_MODEL` (NVIDIA) or
+  `SIDGLIDE_GEMINI_MODEL` (Gemini).
 
 ## Development
 
 ```powershell
 pip install -e ".[test]"
-python -m pytest              # about 190 tests, no key or network needed
-python -m pytest -m live -rs  # optional: real model calls, skipped unless NVIDIA_API_KEY or SIDGLIDE_LOCAL_BASE_URL is set
+python -m pytest              # about 220 tests, no key or network needed
+python -m pytest -m live -rs  # optional: real model calls for each provider whose key or server is set
 python -m ruff check src tests
 ```
 
 The main tests mock the model API with `httpx.MockTransport` and drive a fake screen with a recording input
 backend, so they never move your mouse. The live tests also use a fake screen: they check that a real model returns
-usable actions and can hit a drawn button.
+usable actions, can hit a drawn button, and handle several different prompts (search box, checkbox, menu, save
+shortcut).
 
 ## License
 
 MIT. See [LICENSE](LICENSE). SidGlide is an independent project by SidEra Labs. It isn't affiliated with or
-endorsed by NVIDIA or any other company. "NVIDIA" and "Nemotron" are trademarks of NVIDIA Corporation.
+endorsed by NVIDIA, Google or any other company. "NVIDIA" and "Nemotron" are trademarks of NVIDIA Corporation;
+"Gemini" is a trademark of Google LLC.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Google Gemini is now a third model provider, next to NVIDIA Nemotron and local models. Set `GEMINI_API_KEY` (free
+  at aistudio.google.com) and use `--provider gemini`, or leave `auto` to try NVIDIA, then Gemini, then local.
+  Default model `gemini-flash-latest`, asked to think only a little (`SIDGLIDE_GEMINI_EFFORT=low`) for quick answers.
+  `sidglide check` now takes `--provider`. Google API keys are blocked from being typed and redacted from logs.
+- New optional live tests run four different prompts (search box, checkbox, menu, save shortcut) against fake
+  screens for each configured provider.
+
 - If you move the mouse while the model is deciding and its answer is "done", the run now finishes as done instead of
   stopping. "done" sends no input. Any click or typing planned before it is still held back, and Escape twice still
   stops the run. If you take over while earlier actions in the same reply are still running, "done" isn't claimed,

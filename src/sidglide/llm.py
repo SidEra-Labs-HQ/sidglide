@@ -20,7 +20,9 @@ import httpx
 from sidglide.config import Endpoint
 
 RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
-_SECRET_RE = re.compile(r"(nvapi-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9_\-\.]{8,})")
+_SECRET_RE = re.compile(
+    r"(nvapi-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9_\-\.]{8,})"
+)
 
 
 def redact(text: str) -> str:
@@ -121,13 +123,16 @@ class ChatClient:
         """Send a chat request, trying each endpoint in turn.
 
         `reasoning` switches thinking on or off. Nemotron on NVIDIA's API takes this from /think or /no_think in the
-        system prompt; local servers (llama.cpp, vLLM) also get chat_template_kwargs, which Qwen-style templates read.
+        system prompt; local servers (llama.cpp, vLLM) also get chat_template_kwargs, which Qwen-style templates read;
+        Gemini gets reasoning_effort ("high" with thinking on, otherwise the endpoint's low setting).
         """
         failures: list[_Failure] = []
         for ep in self.ordered_endpoints():
             ep_extra = dict(extra or {})
             if reasoning is not None and ep.name == "local":
                 ep_extra.setdefault("chat_template_kwargs", {"enable_thinking": reasoning})
+            if reasoning is not None and ep.reasoning_effort:
+                ep_extra.setdefault("reasoning_effort", "high" if reasoning else ep.reasoning_effort)
             try:
                 result = self._chat_one(ep, messages, max_tokens, temperature, ep_extra)
             except (_NonRetryable, LLMError, httpx.HTTPError) as exc:
@@ -154,7 +159,7 @@ class ChatClient:
         body: dict[str, Any] = {
             "model": ep.model,
             "messages": messages,
-            "max_tokens": max_tokens,
+            "max_tokens": max(max_tokens, ep.min_tokens),
             "temperature": temperature,
             "stream": False,
         }

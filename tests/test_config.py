@@ -1,7 +1,9 @@
 import pytest
 
 from sidglide.config import (
+    DEFAULT_GEMINI_MODEL,
     DEFAULT_NVIDIA_MODEL,
+    GEMINI_BASE_URL,
     NVIDIA_BASE_URL,
     SPEEDS,
     ConfigError,
@@ -104,3 +106,47 @@ def test_speed_profiles_are_sane():
         assert 1 <= p.jpeg_quality <= 95
         assert p.settle_timeout > p.settle_interval > 0
     assert SPEEDS["fast"].max_image_side <= SPEEDS["default"].max_image_side <= SPEEDS["careful"].max_image_side
+
+
+GKEY = "AIzaSyTESTKEY-abcdefghijklmnopqrstuvwx"
+
+
+def test_gemini_defaults():
+    (ep,) = build_endpoints({"GEMINI_API_KEY": GKEY})
+    assert ep.name == "gemini" and ep.base_url == GEMINI_BASE_URL and ep.model == DEFAULT_GEMINI_MODEL
+    assert ep.reasoning_effort == "low" and ep.min_tokens >= 1024
+    assert GKEY not in repr(ep)
+
+
+def test_google_api_key_also_works():
+    (ep,) = build_endpoints({"GOOGLE_API_KEY": GKEY})
+    assert ep.name == "gemini"
+
+
+def test_gemini_overrides():
+    (ep,) = build_endpoints({"GEMINI_API_KEY": GKEY, "SIDGLIDE_GEMINI_MODEL": "gemini-other",
+                             "SIDGLIDE_GEMINI_BASE_URL": "https://proxy.test/v1/", "SIDGLIDE_GEMINI_EFFORT": "Minimal"})
+    assert ep.model == "gemini-other" and ep.base_url == "https://proxy.test/v1" and ep.reasoning_effort == "minimal"
+
+
+def test_gemini_bad_effort():
+    with pytest.raises(ConfigError, match="SIDGLIDE_GEMINI_EFFORT"):
+        build_endpoints({"GEMINI_API_KEY": GKEY, "SIDGLIDE_GEMINI_EFFORT": "max"})
+
+
+def test_auto_orders_all_three():
+    eps = build_endpoints({"NVIDIA_API_KEY": KEY, "GEMINI_API_KEY": GKEY,
+                           "SIDGLIDE_LOCAL_BASE_URL": "http://127.0.0.1:8080/v1"})
+    assert [e.name for e in eps] == ["nvidia", "gemini", "local"]
+
+
+def test_gemini_provider_requires_key():
+    with pytest.raises(ConfigError, match="GEMINI_API_KEY"):
+        build_endpoints({"NVIDIA_API_KEY": KEY}, "gemini")
+    (ep,) = build_endpoints({"NVIDIA_API_KEY": KEY, "GEMINI_API_KEY": GKEY}, "gemini")
+    assert ep.name == "gemini"
+
+
+def test_no_model_message_mentions_gemini():
+    with pytest.raises(ConfigError, match="GEMINI_API_KEY"):
+        build_endpoints({})

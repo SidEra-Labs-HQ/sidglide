@@ -16,6 +16,8 @@ from sidglide.llm import ChatClient
 
 NV = Endpoint("nvidia", "https://nv.test/v1", "nvidia/nemotron-test", "nvapi-TESTKEY0123456789abcdef")
 LOCAL = Endpoint("local", "http://127.0.0.1:8080/v1", "local-model", None)
+GEMINI = Endpoint("gemini", "https://gem.test/v1beta/openai", "gemini-test", "AIzaTESTKEY0123456789abcdefghijklmnopq",
+                  reasoning_effort="low", min_tokens=4096)
 
 
 class FakeClock:

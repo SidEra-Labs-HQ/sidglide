@@ -249,7 +249,7 @@ class Agent:
                 msg = str(exc)
                 if "image" in msg.lower() and ("support" in msg.lower() or "mmproj" in msg.lower()):
                     msg += (" | This model can't read images. SidGlide needs a vision model: use a Nemotron VL "
-                            "model, or start llama-server with the model's --mmproj file.")
+                            "or Gemini model, or start llama-server with the model's --mmproj file.")
                 return finish("error", msg)
             try:
                 reply = parse_reply(result.text, self.s.max_actions_per_step)

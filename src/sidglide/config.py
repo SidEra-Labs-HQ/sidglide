@@ -13,8 +13,13 @@ NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 # Nemotron Nano 2 VL: a Nemotron vision-language model on NVIDIA's API catalogue (build.nvidia.com).
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-nano-12b-v2-vl"
 DEFAULT_LOCAL_MODEL = "local"
+# Google's OpenAI-compatible Gemini endpoint. "gemini-flash-latest" is Google's alias for its newest Flash model,
+# which has a free tier in Google AI Studio and reads images.
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
+GEMINI_EFFORTS = ("minimal", "low", "medium", "high")
 
-PROVIDERS = ("auto", "nvidia", "local")
+PROVIDERS = ("auto", "nvidia", "gemini", "local")
 
 
 class ConfigError(ValueError):
@@ -29,6 +34,11 @@ class Endpoint:
     base_url: str
     model: str
     api_key: str | None = field(default=None, repr=False)
+    # Sent as reasoning_effort when thinking is off (Gemini). None means the endpoint doesn't take it.
+    reasoning_effort: str | None = None
+    # Smallest max_tokens to send. Gemini counts its thinking tokens against max_tokens, so a small cap can leave
+    # no room for the answer; only tokens actually used are billed or waited for.
+    min_tokens: int = 0
 
     @property
     def has_key(self) -> bool:
@@ -120,6 +130,21 @@ def build_endpoints(env: Mapping[str, str], provider: str = "auto") -> tuple[End
             api_key=key,
         )
 
+    gemini: Endpoint | None = None
+    gkey = (env.get("GEMINI_API_KEY") or env.get("GOOGLE_API_KEY") or "").strip()
+    if gkey:
+        effort = (env.get("SIDGLIDE_GEMINI_EFFORT") or "low").strip().lower()
+        if effort not in GEMINI_EFFORTS:
+            raise ConfigError(f"SIDGLIDE_GEMINI_EFFORT must be one of {', '.join(GEMINI_EFFORTS)}, got {effort!r}")
+        gemini = Endpoint(
+            name="gemini",
+            base_url=_url(env.get("SIDGLIDE_GEMINI_BASE_URL") or GEMINI_BASE_URL, "SIDGLIDE_GEMINI_BASE_URL"),
+            model=(env.get("SIDGLIDE_GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip(),
+            api_key=gkey,
+            reasoning_effort=effort,
+            min_tokens=4096,
+        )
+
     local: Endpoint | None = None
     local_url = (env.get("SIDGLIDE_LOCAL_BASE_URL") or "").strip()
     if local_url:
@@ -134,16 +159,20 @@ def build_endpoints(env: Mapping[str, str], provider: str = "auto") -> tuple[End
         if nvidia is None:
             raise ConfigError("NVIDIA_API_KEY is not set. Set it as an environment variable (see README).")
         return (nvidia,)
+    if provider == "gemini":
+        if gemini is None:
+            raise ConfigError("GEMINI_API_KEY is not set. Get a free key at aistudio.google.com (see README).")
+        return (gemini,)
     if provider == "local":
         if local is None:
             raise ConfigError("SIDGLIDE_LOCAL_BASE_URL is not set, e.g. http://127.0.0.1:8080/v1")
         return (local,)
 
-    endpoints = tuple(e for e in (nvidia, local) if e is not None)
+    endpoints = tuple(e for e in (nvidia, gemini, local) if e is not None)
     if not endpoints:
         raise ConfigError(
-            "No model is configured. Set NVIDIA_API_KEY (free at build.nvidia.com) or "
-            "SIDGLIDE_LOCAL_BASE_URL for a local OpenAI-compatible server. See README."
+            "No model is configured. Set NVIDIA_API_KEY (free at build.nvidia.com), GEMINI_API_KEY (free at "
+            "aistudio.google.com) or SIDGLIDE_LOCAL_BASE_URL for a local OpenAI-compatible server. See README."
         )
     return endpoints
 

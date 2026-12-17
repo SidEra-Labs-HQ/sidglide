@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from conftest import LOCAL, NV, FakeClock, ScriptedServer, chat_response, make_client
+from conftest import GEMINI, LOCAL, NV, FakeClock, ScriptedServer, chat_response, make_client
 from sidglide.llm import ChatClient, LLMError, redact
 
 MSG = [{"role": "user", "content": "hi"}]
@@ -175,3 +175,37 @@ def test_no_reasoning_switch_by_default():
     server = ScriptedServer(["a"])
     make_client(server, endpoints=(LOCAL,)).chat(MSG)
     assert "chat_template_kwargs" not in server.bodies()[0]
+
+
+def test_gemini_gets_reasoning_effort_and_token_floor():
+    server = ScriptedServer(["a", "b", "c"])
+    client = make_client(server, endpoints=(GEMINI,))
+    client.chat(MSG, max_tokens=300, reasoning=False)
+    client.chat(MSG, max_tokens=300, reasoning=True)
+    client.chat(MSG, max_tokens=300)
+    off, on, default = server.bodies()
+    assert off["reasoning_effort"] == "low" and on["reasoning_effort"] == "high"
+    assert "reasoning_effort" not in default
+    assert off["max_tokens"] == 4096  # Gemini counts thinking against max_tokens
+    assert "chat_template_kwargs" not in off
+    req = server.requests[0]
+    assert req.url == httpx.URL("https://gem.test/v1beta/openai/chat/completions")
+    assert req.headers["authorization"] == f"Bearer {GEMINI.api_key}"
+
+
+def test_other_endpoints_get_no_reasoning_effort():
+    server = ScriptedServer(["a", "b"])
+    make_client(server, endpoints=(NV,)).chat(MSG, max_tokens=300, reasoning=False)
+    make_client(server, endpoints=(LOCAL,)).chat(MSG, max_tokens=300, reasoning=False)
+    for body in server.bodies():
+        assert "reasoning_effort" not in body and body["max_tokens"] == 300
+
+
+def test_gemini_falls_back_to_local():
+    server = ScriptedServer([httpx.Response(400, json={"error": "bad"}), "local ok"])
+    res = make_client(server, endpoints=(GEMINI, LOCAL)).chat(MSG)
+    assert res.text == "local ok" and res.endpoint == "local"
+
+
+def test_redacts_google_keys():
+    assert GEMINI.api_key not in redact(f"failed with key {GEMINI.api_key}")

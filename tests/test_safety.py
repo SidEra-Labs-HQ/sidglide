@@ -13,6 +13,7 @@ def act(**kw):
     ("my key sk-" + "x" * 30, "API key"),
     ("ghp_" + "A" * 36, "GitHub"),
     ("AKIAABCDEFGHIJKLMNOP", "AWS"),
+    ("AIza" + "Sy" + "b3" * 16 + "x", "Google"),
     ("-----BEGIN RSA PRIVATE KEY-----", "private key"),
     ("4111 1111 1111 1111", "card"),
     ("4012-8888-8888-1881", "card"),

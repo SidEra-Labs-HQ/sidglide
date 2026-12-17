@@ -13,7 +13,8 @@ KEY = "nvapi-clitestkey0123456789abcdefgh"
 @pytest.fixture
 def env(monkeypatch):
     for name in ("NVIDIA_API_KEY", "SIDGLIDE_LOCAL_BASE_URL", "SIDGLIDE_PROVIDER", "SIDGLIDE_MODEL",
-                 "SIDGLIDE_LOCAL_MODEL", "SIDGLIDE_SPEED", "SIDGLIDE_MAX_STEPS"):
+                 "SIDGLIDE_LOCAL_MODEL", "SIDGLIDE_SPEED", "SIDGLIDE_MAX_STEPS", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+                 "SIDGLIDE_GEMINI_MODEL", "SIDGLIDE_GEMINI_EFFORT"):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -80,6 +81,27 @@ def test_model_flag_overrides(server, env, capsys, monkeypatch):
     server.script.append(reply({"type": "done", "text": "ok"}))
     assert cli.main(["run", "--dry-run", "--start-delay", "0", "--model", "nvidia/custom-vl", "say hi"]) == 0
     assert server.bodies()[0]["model"] == "nvidia/custom-vl"
+
+
+def test_gemini_provider_and_model_flag(server, env, capsys, monkeypatch):
+    env.setenv("GEMINI_API_KEY", "AIzaSyclitestkey0123456789abcdefghijk")
+    monkeypatch.setattr("sidglide.screen.PILScreenSource", StaticScreen)
+    server.script.append(reply({"type": "done", "text": "ok"}))
+    assert cli.main(["run", "--provider", "gemini", "--dry-run", "--start-delay", "0",
+                     "--model", "gemini-custom", "say hi"]) == 0
+    body = server.bodies()[0]
+    assert body["model"] == "gemini-custom" and body["reasoning_effort"] == "low"
+    assert "gemini (gemini-custom)" in capsys.readouterr().out
+
+
+def test_check_with_gemini_provider(server, env, capsys):
+    env.setenv("NVIDIA_API_KEY", KEY)
+    env.setenv("GEMINI_API_KEY", "AIzaSyclitestkey0123456789abcdefghijk")
+    server.script.append("OK")
+    assert cli.main(["check", "--provider", "gemini"]) == 0
+    out = capsys.readouterr().out
+    assert "gemini" in out and "nvidia" not in out.lower().replace("nvidia_api_key", "")
+    assert "AIzaSyclitestkey" not in out
 
 
 def test_dry_run_records_but_sends_nothing(server, env, capsys, monkeypatch, tmp_path):

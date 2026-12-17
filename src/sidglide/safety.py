@@ -43,6 +43,7 @@ _DANGEROUS_COMMAND = re.compile(
 # Secrets the agent must never type for you.
 _SECRET_PATTERNS = [
     (re.compile(r"nvapi-[A-Za-z0-9_\-]{20,}"), "an NVIDIA API key"),
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "a Google API key"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"), "an API key"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"), "a GitHub token"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "an AWS access key"),

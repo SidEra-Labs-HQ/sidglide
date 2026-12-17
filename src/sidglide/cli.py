@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 
 from sidglide import __version__
-from sidglide.config import SPEEDS, ConfigError, Settings, load_settings
+from sidglide.config import PROVIDERS, SPEEDS, ConfigError, Settings, load_settings
 from sidglide.llm import ChatClient, LLMError
 
 EXIT_OK, EXIT_FAIL, EXIT_CONFIG = 0, 1, 2
@@ -24,7 +24,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run", help="carry out a task on this computer")
     run.add_argument("task", nargs="*", help="what to do, in plain words (asked for if left out)")
-    run.add_argument("--provider", choices=["auto", "nvidia", "local"], help="which model endpoint to use")
+    run.add_argument("--provider", choices=list(PROVIDERS), help="which model endpoint to use")
     run.add_argument("--model", help="model id (overrides SIDGLIDE_MODEL / SIDGLIDE_LOCAL_MODEL)")
     run.add_argument("--speed", choices=list(SPEEDS), help="default, fast or careful")
     run.add_argument("--max-steps", type=int, help="give up after this many steps (default 40)")
@@ -39,10 +39,11 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--log", help="write a text-only JSONL log of each step to this file")
     run.add_argument("--save-frames", metavar="DIR", help="save each screenshot sent to the model (off by default)")
 
-    sub.add_parser("check", help="show the model setup and test the connection")
+    check = sub.add_parser("check", help="show the model setup and test the connection")
+    check.add_argument("--provider", choices=list(PROVIDERS))
     models = sub.add_parser("models", help="list models the endpoint offers")
-    models.add_argument("--provider", choices=["auto", "nvidia", "local"])
-    models.add_argument("--all", action="store_true", help="show every model, not only Nemotron and vision ones")
+    models.add_argument("--provider", choices=list(PROVIDERS))
+    models.add_argument("--all", action="store_true", help="show every model, not only vision ones")
     shot = sub.add_parser("shot", help="save the screenshot exactly as the model would see it")
     shot.add_argument("path", help="where to save the JPEG")
     shot.add_argument("--grid", action="store_true")
@@ -57,6 +58,8 @@ def _settings(args) -> Settings:
     if getattr(args, "model", None):
         if getattr(args, "provider", None) == "local":
             env["SIDGLIDE_LOCAL_MODEL"] = args.model
+        elif getattr(args, "provider", None) == "gemini":
+            env["SIDGLIDE_GEMINI_MODEL"] = args.model
         else:
             env["SIDGLIDE_MODEL"] = args.model
     s = load_settings(env, provider=getattr(args, "provider", None), speed=getattr(args, "speed", None))
@@ -173,7 +176,7 @@ def cmd_models(args) -> int:
     finally:
         client.close()
     if not args.all:
-        ids = [m for m in ids if any(w in m.lower() for w in ("nemotron", "vl", "vision"))]
+        ids = [m for m in ids if any(w in m.lower() for w in ("nemotron", "vl", "vision", "gemini"))]
     print("\n".join(ids) if ids else "No matching models. Try --all.")
     return EXIT_OK
 
